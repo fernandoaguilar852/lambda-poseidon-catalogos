@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: Poseidon - API de Catálogos
+  version: 1.0.0
+  description: |
+    Contrato de la Lambda `poseidon-catalogos-prod` (handler `index.handler`), expuesta en la API HTTP
+    `poseidon-api-prod`. **Solo lectura**: consulta de los catálogos globales (municipios DANE y catálogos del RNDC)
+    que usan los demás módulos. Esta lambda **no carga ni modifica** catálogos: las tablas se pueblan con un
+    procedimiento administrativo aparte (rol dueño de la BD).
+
+    **Catálogos globales.** No dependen de la empresa: todas las empresas ven los mismos datos. Solo se listan
+    entradas **activas**.
+
+    **Alias vs código.** Los demás endpoints de la API reciben y devuelven el **alias** (valor legible, por ejemplo
+    la categoría de licencia `C2`), y la lambda lo traduce al `codigo` RNDC. Este servicio sirve para consultar
+    qué alias existen en cada catálogo.
+
+    **Autenticación.** Todas las rutas exigen un **ID token** de Cognito (`Authorization: Bearer <token>`), validado
+    por el autorizador JWT de API Gateway; el token debe traer `sub` y `custom:tenant_id`. El usuario debe estar
+    registrado y activo. Rol mínimo: `consulta`.
+
+    **Encabezados obligatorios:** `message-uuid` y `request-app-id`.
+
+    **Formato de respuesta.** Siempre un objeto con `headers`, `messageResponse` y `data` (más `pagination`) o `errors`.
+  contact:
+    name: Hidrasoft S.A.S. - Equipo de desarrollo
+
+servers:
+  - url: https://5e8cpcgbwl.execute-api.us-east-1.amazonaws.com
+    description: Producción (ambiente RNDC de pruebas)
+
+security:
+  - cognitoIdToken: []
+
+tags:
+  - name: Catálogos
+    description: Consulta de catálogos globales
+
+paths:
+  /v1/catalogos/municipios:
+    get:
+      tags: [Catálogos]
+      summary: Listar municipios
+      description: |
+        Municipios activos, ordenados por **código DANE**. `pageSize` y `pageNumber` son **obligatorios**.
+        Si el catálogo no se ha cargado, devuelve una lista vacía.
+      operationId: listarMunicipios
+      parameters:
+        - $ref: '#/components/parameters/MessageUuid'
+        - $ref: '#/components/parameters/RequestAppId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageNumber'
+        - name: q
+          in: query
+          description: Texto a buscar (contiene, sin distinguir mayúsculas) en el **nombre** del municipio. Mínimo 2 caracteres.
+          schema: { type: string, minLength: 2, example: bogota }
+        - name: departamento
+          in: query
+          description: Texto a buscar (contiene, sin distinguir mayúsculas) en el **departamento**. Mínimo 2 caracteres.
+          schema: { type: string, minLength: 2, example: antioquia }
+      responses:
+        '200':
+          description: Página de municipios.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaMunicipios' }
+              example:
+                headers: { httpStatusCode: 200, httpStatusDesc: OK, messageUuid: 8d36226a-9e4e-4d93-95cb-6d0c26f3e101, requestAppId: poseidon-front, requestDatetime: '2026-12-16T14:50:00.000Z' }
+                messageResponse: { responseCode: '200', responseMessage: Operación exitosa, responseDetails: La solicitud se procesó correctamente. }
+                data:
+                  - { codigo: '11001000', nombre: BOGOTÁ D.C., departamento: BOGOTÁ D.C. }
+                pagination: { totalElement: 1, pageSize: 20, pageNumber: 1, hasMoreElements: false }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '500': { $ref: '#/components/responses/ErrorInterno' }
+
+  /v1/catalogos/{categoria}:
+    get:
+      tags: [Catálogos]
+      summary: Listar un catálogo del RNDC
+      description: |
+        Entradas activas de una categoría del catálogo RNDC, ordenadas por **alias**. `pageSize` y `pageNumber`
+        son **obligatorios**. Una categoría que no está en la lista responde 404. Una categoría válida pero sin datos
+        cargados responde 200 con lista vacía.
+
+        La ruta `/v1/catalogos/municipios` tiene prioridad sobre esta: `municipios` no es una categoría.
+      operationId: listarCatalogo
+      parameters:
+        - $ref: '#/components/parameters/MessageUuid'
+        - $ref: '#/components/parameters/RequestAppId'
+        - name: categoria
+          in: path
+          required: true
+          description: Categoría del catálogo.
+          schema: { $ref: '#/components/schemas/Categoria' }
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageNumber'
+        - name: q
+          in: query
+          description: Texto a buscar (contiene, sin distinguir mayúsculas) en el **alias** o en la **descripción**.
+          schema: { type: string, minLength: 1, example: c2 }
+      responses:
+        '200':
+          description: Página de entradas del catálogo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaCatalogo' }
+              example:
+                headers: { httpStatusCode: 200, httpStatusDesc: OK, messageUuid: 8d36226a-9e4e-4d93-95cb-6d0c26f3e101, requestAppId: poseidon-front, requestDatetime: '2026-12-16T14:50:00.000Z' }
+                messageResponse: { responseCode: '200', responseMessage: Operación exitosa, responseDetails: La solicitud se procesó correctamente. }
+                data:
+                  - { codigo: O, alias: OTRO, descripcion: OTRO }
+                pagination: { totalElement: 1, pageSize: 20, pageNumber: 1, hasMoreElements: false }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404':
+          description: La categoría no existe.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RespuestaError' }
+              example:
+                headers: { httpStatusCode: 404, httpStatusDesc: NOT_FOUND, messageUuid: 8d36226a-9e4e-4d93-95cb-6d0c26f3e101, requestAppId: poseidon-front, requestDatetime: '2026-12-16T14:50:00.000Z' }
+                messageResponse: { responseCode: '404', responseMessage: Recurso no encontrado, responseDetails: El recurso solicitado no existe o no está disponible. }
+                errors: [{ errorCode: '404', errorDetail: Catálogo no encontrado }]
+        '500': { $ref: '#/components/responses/ErrorInterno' }
+
+components:
+  securitySchemes:
+    cognitoIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: ID token de Cognito (pool `us-east-1_YJdKEkmQ2`) con `sub` y `custom:tenant_id`. No usar access token.
+
+  parameters:
+    MessageUuid:
+      name: message-uuid
+      in: header
+      required: true
+      description: Identificador de la solicitud. Se devuelve en `headers.messageUuid` de la respuesta.
+      schema: { type: string, example: 8d36226a-9e4e-4d93-95cb-6d0c26f3e101 }
+    RequestAppId:
+      name: request-app-id
+      in: header
+      required: true
+      description: Identificador de la aplicación que llama. Se devuelve en `headers.requestAppId`.
+      schema: { type: string, example: poseidon-front }
+    PageSize:
+      name: pageSize
+      in: query
+      required: true
+      description: Registros por página (1 a 200).
+      schema: { type: integer, minimum: 1, maximum: 200, example: 20 }
+    PageNumber:
+      name: pageNumber
+      in: query
+      required: true
+      description: Número de página, desde 1.
+      schema: { type: integer, minimum: 1, example: 1 }
+
+  schemas:
+    Categoria:
+      type: string
+      description: Categorías del catálogo RNDC disponibles.
+      enum:
+        - naturaleza_carga
+        - empaque
+        - unidad_medida
+        - responsable_pago
+        - tipo_cumplido
+        - configuracion_vehiculo
+        - carroceria
+        - combustible
+        - categoria_licencia
+        - tipo_operacion
+        - tipo_id
+        - marca
+        - linea
+        - color
+        - producto
+        - motivo_suspension
+
+    Municipio:
+      type: object
+      properties:
+        codigo: { type: string, description: Código DANE de 8 dígitos., example: '11001000' }
+        nombre: { type: string }
+        departamento: { type: string }
+
+    EntradaCatalogo:
+      type: object
+      properties:
+        codigo: { type: string, description: Código RNDC (el que viaja al RNDC). }
+        alias: { type: string, description: Valor legible que usa la API en sus campos (ej. categoriaLicencia). }
+        descripcion: { type: string }
+
+    EncabezadoRespuesta:
+      type: object
+      properties:
+        httpStatusCode: { type: integer, example: 200 }
+        httpStatusDesc: { type: string, example: OK }
+        messageUuid: { type: string, description: Eco del encabezado `message-uuid`. }
+        requestAppId: { type: string, description: Eco del encabezado `request-app-id`. }
+        requestDatetime: { type: string, format: date-time }
+
+    MensajeRespuesta:
+      type: object
+      properties:
+        responseCode: { type: string, example: '200' }
+        responseMessage: { type: string, example: Operación exitosa }
+        responseDetails: { type: string, example: La solicitud se procesó correctamente. }
+
+    Paginacion:
+      type: object
+      properties:
+        totalElement: { type: integer, description: Total de registros que cumplen el filtro. }
+        pageSize: { type: integer }
+        pageNumber: { type: integer }
+        hasMoreElements: { type: boolean }
+
+    ListaMunicipios:
+      type: object
+      properties:
+        headers: { $ref: '#/components/schemas/EncabezadoRespuesta' }
+        messageResponse: { $ref: '#/components/schemas/MensajeRespuesta' }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Municipio' }
+        pagination: { $ref: '#/components/schemas/Paginacion' }
+
+    ListaCatalogo:
+      type: object
+      properties:
+        headers: { $ref: '#/components/schemas/EncabezadoRespuesta' }
+        messageResponse: { $ref: '#/components/schemas/MensajeRespuesta' }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/EntradaCatalogo' }
+        pagination: { $ref: '#/components/schemas/Paginacion' }
+
+    ErrorItem:
+      type: object
+      properties:
+        errorCode: { type: string, example: '400' }
+        errorDetail: { type: string, description: 'Mensaje legible. En validación incluye el campo, ej. `q: Too small: expected string to have >=2 characters`; con varios campos inválidos viene un elemento por error.' }
+
+    RespuestaError:
+      type: object
+      properties:
+        headers: { $ref: '#/components/schemas/EncabezadoRespuesta' }
+        messageResponse: { $ref: '#/components/schemas/MensajeRespuesta' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/ErrorItem' }
+
+  responses:
+    SolicitudInvalida:
+      description: Parámetros inválidos (falta `pageSize`/`pageNumber`, fuera de rango, `q` demasiado corto) o faltan los encabezados `message-uuid` / `request-app-id`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RespuestaError' }
+    NoAutenticado:
+      description: Token ausente, vencido o sin `custom:tenant_id` (API Gateway responde `{"message":"Unauthorized"}` si el JWT es inválido).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RespuestaError' }
+    Prohibido:
+      description: El usuario no está registrado o está inactivo, o su rol no alcanza.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RespuestaError' }
+    ErrorInterno:
+      description: Error inesperado. El detalle no se expone al cliente (revisar CloudWatch con el `messageUuid`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RespuestaError' }

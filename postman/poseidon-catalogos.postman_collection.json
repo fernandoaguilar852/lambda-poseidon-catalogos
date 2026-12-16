@@ -1,0 +1,293 @@
+{
+  "info": {
+    "name": "Poseidon - Catalogos",
+    "description": "Coleccion de la lambda de catalogos (solo lectura). Importar tambien poseidon.postman_environment.json y completar refreshToken (ver README). El ID token se renueva solo. Variable categoria = categoria del catalogo RNDC (ej. categoria_licencia).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{idToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Renueva el ID token automaticamente con el refresh token (Cognito REFRESH_TOKEN_AUTH).",
+          "const exp = Number(pm.environment.get('idTokenExp') || 0);",
+          "const vigente = pm.environment.get('idToken') && Date.now() < exp - 60000;",
+          "if (!vigente) {",
+          "  if (!pm.environment.get('refreshToken')) {",
+          "    console.error('Falta la variable de entorno refreshToken (ver README, seccion Postman).');",
+          "  } else {",
+          "    pm.sendRequest({",
+          "      url: 'https://cognito-idp.' + pm.environment.get('region') + '.amazonaws.com/',",
+          "      method: 'POST',",
+          "      header: {",
+          "        'Content-Type': 'application/x-amz-json-1.1',",
+          "        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth'",
+          "      },",
+          "      body: { mode: 'raw', raw: JSON.stringify({",
+          "        AuthFlow: 'REFRESH_TOKEN_AUTH',",
+          "        ClientId: pm.environment.get('clientId'),",
+          "        AuthParameters: { REFRESH_TOKEN: pm.environment.get('refreshToken') }",
+          "      }) }",
+          "    }, function (err, res) {",
+          "      if (err || res.code !== 200) {",
+          "        console.error('No se pudo renovar el token:', err || res.text());",
+          "      } else {",
+          "        const r = res.json().AuthenticationResult;",
+          "        pm.environment.set('idToken', r.IdToken);",
+          "        pm.environment.set('idTokenExp', String(Date.now() + r.ExpiresIn * 1000));",
+          "      }",
+          "    });",
+          "  }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Listar municipios",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/municipios?pageSize=20&pageNumber=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "municipios"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Buscar municipios por nombre",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/municipios?pageSize=20&pageNumber=1&q=bogota",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "municipios"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            },
+            {
+              "key": "q",
+              "value": "bogota"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Municipios por departamento",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/municipios?pageSize=20&pageNumber=1&departamento=antioquia",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "municipios"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            },
+            {
+              "key": "departamento",
+              "value": "antioquia"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Listar un catalogo RNDC (variable categoria)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/{{categoria}}?pageSize=20&pageNumber=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "{{categoria}}"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Buscar en un catalogo",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/{{categoria}}?pageSize=20&pageNumber=1&q=c",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "{{categoria}}"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            },
+            {
+              "key": "q",
+              "value": "c"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Catalogo motivo_suspension (el unico con datos hoy)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "message-uuid",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "request-app-id",
+            "value": "postman"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/catalogos/motivo_suspension?pageSize=20&pageNumber=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "catalogos",
+            "motivo_suspension"
+          ],
+          "query": [
+            {
+              "key": "pageSize",
+              "value": "20"
+            },
+            {
+              "key": "pageNumber",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
